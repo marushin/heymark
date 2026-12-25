@@ -1,17 +1,17 @@
 import React from "react";
 import { FileText, Star } from "lucide-react";
+import { useShallow } from "zustand/react/shallow";
 import { useVaultStore } from "../store/useVaultStore";
 
 export const BookmarksView: React.FC = () => {
-  const { 
-    bookmarks, 
-    toggleBookmark, 
-    tabs,
-    activeTabIndex, 
-    safeSetFile 
-  } = useVaultStore();
-
-  const activePath = activeTabIndex >= 0 ? tabs[activeTabIndex] : null;
+  const { bookmarks, toggleBookmark, activePath, safeSetFile } = useVaultStore(
+    useShallow((s) => ({
+      bookmarks: s.bookmarks,
+      toggleBookmark: s.toggleBookmark,
+      activePath: s.tabs[s.activeTabIndex] ?? null,
+      safeSetFile: s.safeSetFile,
+    }))
+  );
 
   return (
     <>

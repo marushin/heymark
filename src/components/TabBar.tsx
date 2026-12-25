@@ -3,12 +3,10 @@ import { X, FileText } from "lucide-react";
 import { useVaultStore } from "../store/useVaultStore";
 
 export const TabBar: React.FC = () => {
-  const { 
-    tabs, 
-    activeTabIndex, 
-    safeSetTab, 
-    safeCloseTab, 
-  } = useVaultStore();
+  const tabs = useVaultStore((s) => s.tabs);
+  const activeTabIndex = useVaultStore((s) => s.activeTabIndex);
+  const safeSetTab = useVaultStore((s) => s.safeSetTab);
+  const safeCloseTab = useVaultStore((s) => s.safeCloseTab);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -52,6 +50,7 @@ export const TabBar: React.FC = () => {
                 safeCloseTab(index);
               }}
               onMouseDown={(e) => e.stopPropagation()}
+              title="Close Tab"
             >
               <X size={12} />
             </button>

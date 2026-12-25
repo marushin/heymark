@@ -3,8 +3,8 @@ import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useVaultStore } from "../store/useVaultStore";
-import { DragDropPayload, OpenFilePayload } from "../types/tauri";
-import { isImageFile, isSupportedFile } from "../lib/pathUtils";
+import { DragDropPayload, FsChange, OpenFilePayload } from "../types/tauri";
+import { isImageFile, isSupportedFile, parentDirOf } from "../lib/pathUtils";
 
 /** Wait for session restoration; a failed restore must not block opening files. */
 const waitForInit = async () => {
@@ -56,16 +56,16 @@ export const useAppEvents = () => {
 
       for (const path of paths) {
         const store = useVaultStore.getState();
-        if (isSupportedFile(path)) {
-          await store.safeSetFile(path);
-        } else if (store.isEditing && isImageFile(path)) {
+        if (store.isEditing && isImageFile(path)) {
           // OS file drops never reach the webview's HTML5 drop event (dragDropEnabled),
           // so hand the image to the editor (F-15).
           window.dispatchEvent(new CustomEvent("heymark:insert-image", { detail: path }));
+        } else if (isSupportedFile(path)) {
+          await store.safeSetFile(path);
         } else {
           try {
-            const isDir = await invoke<boolean>("is_directory", { path });
-            if (isDir) {
+            const info = await invoke<{ is_dir: boolean }>("path_info", { path });
+            if (info.is_dir) {
               await store.setVaultPath(path);
             }
           } catch (e) {
@@ -75,38 +75,85 @@ export const useAppEvents = () => {
       }
     });
 
-    // Flush a pending (debounced) auto-save before the window closes (F-13).
+    // Save before the window closes or the app quits (F-13). The default close is always
+    // cancelled and done here instead: an error while saving must not leave a window that
+    // cannot be closed, and must not close it either without the user knowing.
     const appWindow = getCurrentWindow();
-    const confirmCloseWithoutSave = () => {
-      useVaultStore.getState().showConfirm({
-        title: "저장 실패",
-        message: "편집 중인 파일을 저장하지 못했습니다. 지금 닫으면 변경 내용이 사라집니다.",
-        onConfirm: () => {
-          void (async () => {
-            if (await useVaultStore.getState().flushPendingSave()) {
-              await appWindow.destroy();
-            } else {
-              confirmCloseWithoutSave();
-            }
-          })();
-        },
-        onDiscard: () => {
-          void appWindow.destroy();
-        },
+    const leave = (proceed: () => Promise<void>) =>
+      useVaultStore.getState().leaveSafely(async () => {
+        // A key typed just before closing is still waiting to be stored.
+        await useVaultStore.getState().flushApiKeys().catch((e) => console.error("Failed to store API keys:", e));
+        await proceed();
+      }).catch((e) => {
+        console.error("Failed to save before closing:", e);
+        useVaultStore.getState().showConfirm({
+          title: "저장 실패",
+          message: "편집 중인 파일을 저장하지 못했습니다. 지금 닫으면 변경 내용이 사라집니다.",
+          confirmLabel: "다시 시도",
+          onConfirm: () => { void leave(proceed); },
+          onDiscard: () => { void proceed(); },
+        });
       });
-    };
-    const unlistenClose = appWindow.onCloseRequested(async (event) => {
-      const ok = await useVaultStore.getState().flushPendingSave();
-      if (!ok) {
-        event.preventDefault();
-        confirmCloseWithoutSave();
-      }
+    const unlistenClose = appWindow.onCloseRequested((event) => {
+      event.preventDefault();
+      void leave(() => appWindow.destroy());
     });
+    const unlistenQuit = listen("heymark:quit-requested", () => {
+      void leave(() => invoke("exit_app"));
+    });
+
+    const unlistenChanges = listen<FsChange[]>("fs-changed", (event) => {
+      useVaultStore.getState().handleFsChanges(event.payload);
+    });
+
+    // Watch the vaults, and the folders of open files outside them.
+    let watched = "";
+    let unwatchable: string[] = [];
+    const updateWatch = () => {
+      const { vaultPaths, tabs } = useVaultStore.getState();
+      const inVault = (path: string) => vaultPaths.some((v) => path.startsWith(v));
+      const folders = new Set(tabs.filter((t) => !inVault(t)).map(parentDirOf).filter((d): d is string => !!d));
+      const targets = [
+        ...vaultPaths.map((path) => ({ path, recursive: true })),
+        ...[...folders].map((path) => ({ path, recursive: false })),
+      ];
+      const key = JSON.stringify(targets);
+      if (key === watched) return;
+      watched = key;
+      invoke<string[]>("watch_paths", { targets })
+        .then((failed) => { unwatchable = failed ?? []; })
+        .catch((e) => {
+          unwatchable = vaultPaths;
+          console.error("Failed to watch folders:", e);
+        });
+    };
+    const unsubscribe = useVaultStore.subscribe((s, prev) => {
+      if (s.vaultPaths !== prev.vaultPaths || s.tabs !== prev.tabs) updateWatch();
+    });
+    void waitForInit().then(updateWatch);
+
+    // Some network drives do not report changes, so also look when the user comes back.
+    const onFocus = () => {
+      const s = useVaultStore.getState();
+      void s.checkActiveFile();
+      if (unwatchable.length > 0) void s.refreshVault();
+    };
+    const onBlur = () => {
+      const s = useVaultStore.getState();
+      if (s.isEditing && !s.conflict && !s.saveError) void s.flushPendingSave();
+    };
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("blur", onBlur);
 
     return () => {
       unlistenOpenFile.then(u => u());
       unlistenDrop.then(u => u());
       unlistenClose.then(u => u());
+      unlistenQuit.then(u => u());
+      unlistenChanges.then(u => u());
+      unsubscribe();
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("blur", onBlur);
     };
   }, []);
 };

@@ -18,7 +18,7 @@ export const encodeLinkPath = (s: string): string =>
   s.replace(/%/g, "%25").replace(/ /g, "%20").replace(/\(/g, "%28").replace(/\)/g, "%29");
 
 /** Files the app can open (case-insensitive). */
-export const SUPPORTED_FILE_RE = /\.(md|txt|json)$/i;
+export const SUPPORTED_FILE_RE = /\.(md|txt|json|svg)$/i;
 export const isSupportedFile = (path: string): boolean => SUPPORTED_FILE_RE.test(path);
 
 /** Markdown files get the WYSIWYG editor; everything else gets a plain editor. */

@@ -1,22 +1,26 @@
 import { StateCreator } from "zustand";
 import { LlmProvider, LlmConfig, VaultState } from "./useVaultStore";
-import { setStoreValue } from "../lib/tauriStore";
+import { invoke } from "@tauri-apps/api/core";
+import { getStoreValue, setStoreValue } from "../lib/tauriStore";
 import { llmFetch } from "../lib/llmFetch";
 
 // Current Anthropic model IDs (F-20). The first entry is the default.
-export const DEFAULT_CLAUDE_MODEL = "claude-sonnet-5-5";
+export const DEFAULT_CLAUDE_MODEL = "claude-sonnet-5-6";
 export const CLAUDE_MODELS = [
-  "claude-sonnet-5-5",
-  "claude-opus-5-5",
+  "claude-sonnet-5-6",
+  "claude-opus-5-6",
   "claude-haiku-5-5",
-  "claude-fable-5-1",
+  "claude-fable-5-2",
 ];
+
+/** The list 2.2.0 shipped with and may have stored. */
+const PREVIOUS_CLAUDE_MODELS = "claude-sonnet-5-5,claude-opus-5-5,claude-haiku-5-5,claude-fable-5-1";
 
 // Older builds shipped IDs like `claude-4-6-sonnet-202602`, which are not valid Anthropic IDs.
 const LEGACY_CLAUDE_ID_RE = /^claude-4-\d+-(sonnet|opus|haiku)-\d+$/;
 const CLAUDE_FAMILY_REPLACEMENT: Record<string, string> = {
-  sonnet: "claude-sonnet-5-5",
-  opus: "claude-opus-5-5",
+  sonnet: "claude-sonnet-5-6",
+  opus: "claude-opus-5-6",
   haiku: "claude-haiku-5-5",
 };
 
@@ -47,7 +51,12 @@ export const migrateLlmSettings = (
     }
   }
 
-  if (availableModels?.claude?.some((id) => LEGACY_CLAUDE_ID_RE.test(id))) {
+  const claudeModels = availableModels?.claude;
+  if (
+    availableModels &&
+    claudeModels &&
+    (claudeModels.some((id) => LEGACY_CLAUDE_ID_RE.test(id)) || claudeModels.join() === PREVIOUS_CLAUDE_MODELS)
+  ) {
     availableModels = { ...availableModels, claude: [...CLAUDE_MODELS] };
     modelsChanged = true;
   }
@@ -58,6 +67,23 @@ export const migrateLlmSettings = (
 const cleanEndpointOf = (endpoint: string | undefined) =>
   (endpoint || "").trim().replace(/\s+/g, '').replace(/\/+$/, '');
 
+type Configs = Record<LlmProvider, LlmConfig>;
+
+const PROVIDERS: LlmProvider[] = ["local", "openai", "claude", "gemini"];
+/** Typing a key pauses for less than this between characters. */
+const KEY_SAVE_DELAY_MS = 600;
+
+/** Store a key in the OS keychain and read it back, so a store that forgets is noticed. */
+const storeKey = async (provider: LlmProvider, key: string): Promise<boolean> => {
+  try {
+    await invoke("secret_set", { name: provider, value: key });
+    return ((await invoke<string | null>("secret_get", { name: provider })) ?? "") === key;
+  } catch (e) {
+    console.error(`Keychain error for ${provider}:`, e);
+    return false;
+  }
+};
+
 export interface LlmSlice {
   llmConfigs: Record<LlmProvider, LlmConfig>;
   activeLlmId: LlmProvider;
@@ -65,7 +91,11 @@ export interface LlmSlice {
   apiStatus: 'connected' | 'disconnected' | 'checking' | 'error';
   availableModels: Record<LlmProvider, string[]>;
 
+  /** Load LLM settings, moving API keys that older versions saved as plain text to the keychain. */
+  loadLlmConfigs: () => Promise<void>;
   setLlmConfig: (provider: LlmProvider, config: Partial<LlmConfig>) => Promise<void>;
+  /** Save API keys that were just typed without waiting for the delay. */
+  flushApiKeys: () => Promise<void>;
   setActiveLlmId: (id: LlmProvider) => Promise<void>;
   setProcessing: (isProcessing: boolean) => void;
   setApiStatus: (status: 'connected' | 'disconnected' | 'checking' | 'error') => void;
@@ -73,7 +103,37 @@ export interface LlmSlice {
   fetchAvailableModels: (provider: LlmProvider) => Promise<void>;
 }
 
-export const createLlmSlice: StateCreator<VaultState, [], [], LlmSlice> = (set, get) => ({
+export const createLlmSlice: StateCreator<VaultState, [], [], LlmSlice> = (set, get) => {
+  /** Keys still in settings.json because the keychain refused them. They stay there until it accepts. */
+  const plainTextKeys: Partial<Record<LlmProvider, string>> = {};
+  const keyTimers = new Map<LlmProvider, ReturnType<typeof setTimeout>>();
+  let keyWrites: Promise<void> = Promise.resolve();
+
+  const persistConfigs = async () => {
+    const { llmConfigs } = get();
+    const stored = { ...llmConfigs };
+    for (const p of PROVIDERS) stored[p] = { ...llmConfigs[p], apiKey: plainTextKeys[p] ?? "" };
+    await setStoreValue("llmConfigs", stored);
+  };
+
+  const saveKey = (provider: LlmProvider): Promise<void> => {
+    clearTimeout(keyTimers.get(provider));
+    keyTimers.delete(provider);
+    // One at a time, so an older value can never land after a newer one.
+    keyWrites = keyWrites.then(async () => {
+      if (!(await storeKey(provider, get().llmConfigs[provider].apiKey))) {
+        get().showToast("API 키를 OS 키체인에 저장하지 못했습니다. 이 키는 앱을 닫을 때까지만 사용됩니다.", "error");
+        return;
+      }
+      if (plainTextKeys[provider] !== undefined) {
+        delete plainTextKeys[provider];
+        await persistConfigs();
+      }
+    }).catch((e) => console.error("Failed to save API key:", e));
+    return keyWrites;
+  };
+
+  return {
   llmConfigs: {
     local: { provider: 'local', endpoint: "http://127.0.0.1:1234", apiKey: "", model: "google/gemma-4-26b-a4b" },
     openai: { provider: 'openai', endpoint: "https://api.openai.com/v1", apiKey: "", model: "gpt-4o" },
@@ -90,16 +150,73 @@ export const createLlmSlice: StateCreator<VaultState, [], [], LlmSlice> = (set, 
     gemini: ["gemini-3.1-pro", "gemini-3.1-flash", "gemini-3.1-flash-lite"]
   },
 
+  loadLlmConfigs: async () => {
+    const stored = await getStoreValue<Configs | null>("llmConfigs", null);
+    const storedModels = await getStoreValue<Record<LlmProvider, string[]> | null>("availableModels", null);
+    const migrated = migrateLlmSettings(stored, storedModels);
+
+    const llmConfigs = { ...get().llmConfigs };
+    let moved = false;
+    let failed = false;
+    await Promise.all(
+      PROVIDERS.map(async (p) => {
+        const saved = migrated.llmConfigs?.[p];
+        const plain = saved?.apiKey;
+        let apiKey = plain ?? "";
+        if (plain) {
+          // Plain text is always newer than the keychain: saving a key there removes it here.
+          if (await storeKey(p, plain)) {
+            moved = true;
+          } else {
+            plainTextKeys[p] = plain;
+            failed = true;
+          }
+        } else {
+          try {
+            apiKey = (await invoke<string | null>("secret_get", { name: p })) ?? "";
+          } catch (e) {
+            console.error(`Keychain error for ${p}:`, e);
+            failed = true;
+          }
+        }
+        llmConfigs[p] = { ...llmConfigs[p], ...saved, apiKey };
+      })
+    );
+    set({
+      llmConfigs,
+      ...(migrated.availableModels && {
+        availableModels: { ...get().availableModels, ...migrated.availableModels },
+      }),
+    });
+
+    if (failed) {
+      get().showToast("OS 키체인을 사용할 수 없어 API 키를 안전하게 옮기거나 읽지 못했습니다.", "error");
+    }
+    try {
+      if (moved || migrated.configsChanged) await persistConfigs();
+      if (migrated.modelsChanged) await setStoreValue("availableModels", get().availableModels);
+    } catch (e) {
+      console.error("Failed to persist migrated LLM settings:", e);
+    }
+  },
+
   // Update the in-memory state first so controlled inputs never lag behind keystrokes,
   // then persist (F-18). The endpoint is stored as typed; call sites clean it before use.
   setLlmConfig: async (provider, config) => {
     const { llmConfigs } = get();
-    const newConfigs = {
-      ...llmConfigs,
-      [provider]: { ...llmConfigs[provider], ...config }
-    };
-    set({ llmConfigs: newConfigs });
-    await setStoreValue("llmConfigs", newConfigs);
+    set({ llmConfigs: { ...llmConfigs, [provider]: { ...llmConfigs[provider], ...config } } });
+
+    const { apiKey, ...rest } = config;
+    if (apiKey !== undefined) {
+      clearTimeout(keyTimers.get(provider));
+      keyTimers.set(provider, setTimeout(() => void saveKey(provider), KEY_SAVE_DELAY_MS));
+    }
+    if (Object.keys(rest).length > 0) await persistConfigs();
+  },
+
+  flushApiKeys: async () => {
+    [...keyTimers.keys()].forEach((p) => void saveKey(p));
+    await keyWrites;
   },
 
   setActiveLlmId: async (id) => {
@@ -218,4 +335,5 @@ export const createLlmSlice: StateCreator<VaultState, [], [], LlmSlice> = (set, 
       console.error(`Failed to fetch models for ${provider}:`, error);
     }
   },
-});
+  };
+};

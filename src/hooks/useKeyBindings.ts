@@ -1,74 +1,71 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useVaultStore } from "../store/useVaultStore";
+import { isMarkdownPath } from "../lib/pathUtils";
 
 interface KeyBindingProps {
   onSave: () => Promise<void>;
   onSaveAs: () => Promise<void>;
   onDone: () => void;
   onNewFile: () => Promise<void>;
-  onPrint?: () => void;
-  isEditing: boolean;
+  onPrint: () => void;
   isSaving: boolean;
-  activeTabIndex: number;
 }
 
-export const useKeyBindings = ({
-  onSave,
-  onSaveAs,
-  onDone,
-  onNewFile,
-  onPrint,
-  isEditing,
-  isSaving,
-  activeTabIndex
-}: KeyBindingProps) => {
-  const { setEditing } = useVaultStore();
+export const useKeyBindings = (props: KeyBindingProps) => {
+  // Read at key press, so the listener is registered once instead of on every render.
+  const latest = useRef(props);
+  latest.current = props;
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Shift (and CapsLock) change e.key's case, so compare lowercased (F-25)
-      const key = e.key.toLowerCase();
-      // Ctrl/Cmd + S: Save
-      if ((e.ctrlKey || e.metaKey) && key === 's') {
-        e.preventDefault();
-        if (!isSaving) {
-          if (e.shiftKey) {
-            // Save As also works in reading mode (it saves the displayed file)
-            if (activeTabIndex !== -1) onSaveAs();
-          } else if (isEditing) {
-            onSave();
-          }
-        }
-      }
-      
-      // Ctrl/Cmd + E: Toggle Edit/Preview
-      if ((e.ctrlKey || e.metaKey) && key === 'e') {
-        e.preventDefault();
-        if (activeTabIndex !== -1) {
-          if (isEditing) {
-            onDone();
-          } else if (!useVaultStore.getState().loadError) {
-            setEditing(true);
-          }
-        }
-      }
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const { onSave, onSaveAs, onDone, onNewFile, onPrint, isSaving } = latest.current;
+      const s = useVaultStore.getState();
+      // A dialog about unsaved changes must be answered before anything else happens.
+      const isBlocked = s.confirmModal.isOpen || s.conflict !== null;
+      const hasFile = s.activeTabIndex !== -1;
 
-      // Ctrl/Cmd + N: New File
-      if ((e.ctrlKey || e.metaKey) && key === 'n') {
+      const run = (action: () => unknown) => {
         e.preventDefault();
-        onNewFile();
-      }
-      
-      // Ctrl/Cmd + P: Print
-      if ((e.ctrlKey || e.metaKey) && key === 'p') {
-        e.preventDefault();
-        if (!isEditing && onPrint) {
-          onPrint();
-        }
+        if (!isBlocked) void action();
+      };
+
+      // Shift (and CapsLock) change e.key's case, so compare lowercased (F-25)
+      switch (e.key.toLowerCase()) {
+        case "s":
+          return run(() => {
+            if (isSaving) return;
+            // Save As also works in reading mode (it saves the displayed file)
+            if (e.shiftKey) return hasFile && onSaveAs();
+            return s.isEditing && onSave();
+          });
+        case "e":
+          return run(() => hasFile && (s.isEditing ? onDone() : s.setEditing(true)));
+        case "n":
+          return run(onNewFile);
+        case "p":
+          return run(() => !s.isEditing && hasFile && onPrint());
+        case "o":
+          return run(() => s.setQuickOpenOpen(true));
+        case "f":
+          return run(() => (e.shiftKey ? s.setSidebarView("search") : hasFile && s.openFind()));
+        case "/":
+          return run(() => {
+            const path = s.tabs[s.activeTabIndex];
+            if (!isMarkdownPath(path)) return;
+            if (s.isEditing) return s.setEditorMode(s.editorMode === "source" ? "wysiwyg" : "source");
+          });
+        case "w":
+          return run(() => hasFile && s.safeCloseTab(s.activeTabIndex));
+        case "t":
+          if (e.shiftKey) run(() => s.reopenClosedTab());
+          return;
+        case "tab":
+          return run(() => s.cycleTab(e.shiftKey ? -1 : 1));
       }
     };
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isEditing, isSaving, activeTabIndex, onSave, onSaveAs, onDone, onNewFile, setEditing]);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
 };

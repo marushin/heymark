@@ -1,0 +1,381 @@
+/* Explorer, dialogs, toasts and footer additions.
+   Two-class selectors win over index.css no matter which file loads first. */
+
+/* --- Explorer --- */
+.search-bar.explorer-filter {
+  margin: 0 0 12px;
+  padding: 5px 10px;
+  color: var(--text-secondary);
+}
+
+.file-tree-root .tree-item {
+  outline-offset: -2px;
+}
+
+.file-tree-root .tree-item:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.file-tree-root .icon-container {
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.file-tree-root .file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.context-menu-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10200;
+}
+
+.context-menu {
+  position: fixed;
+  z-index: 10201;
+  min-width: 160px;
+  padding: 4px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+}
+
+.context-menu-item {
+  display: block;
+  width: 100%;
+  padding: 6px 12px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.85rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.context-menu-item:hover,
+.context-menu-item:focus-visible {
+  background: rgba(var(--accent-rgb), 0.18);
+}
+
+.context-menu-item.danger {
+  color: #f44336;
+}
+
+.context-menu-divider {
+  height: 1px;
+  margin: 4px 8px;
+  background: var(--border);
+}
+
+/* --- Dialogs. The title bar is at 9999. --- */
+.modal-overlay.modal-overlay {
+  z-index: 10100;
+}
+
+.modal-overlay.conflict-overlay {
+  z-index: 10200;
+}
+
+.modal-overlay.confirm-modal-overlay {
+  z-index: 10300;
+}
+
+.modal-overlay .modal-content {
+  max-height: 90vh;
+}
+
+.modal-content .modal-body {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.modal-content.dialog-medium {
+  width: 560px;
+}
+
+.modal-content.dialog-wide {
+  width: 960px;
+}
+
+.modal-header .dialog-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dialog-text,
+.dialog-note,
+.dialog-error {
+  margin: 0;
+  line-height: 1.6;
+  color: var(--text-primary);
+}
+
+.dialog-note {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.dialog-error {
+  color: #f44336;
+}
+
+.dialog-message {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dialog-spacer {
+  flex: 1;
+}
+
+.dialog-btn {
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.dialog-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.dialog-btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: white;
+}
+
+.dialog-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* The retro skins have bright accents, on which white text cannot be read. */
+[data-skin='norton'] .dialog-btn.primary,
+[data-skin='terminal'] .dialog-btn.primary {
+  color: #000;
+}
+
+[data-skin='norton'] .context-menu,
+[data-skin='norton'] .dialog-btn,
+[data-skin='norton'] .toast,
+[data-skin='terminal'] .context-menu,
+[data-skin='terminal'] .dialog-btn,
+[data-skin='terminal'] .toast {
+  border-radius: 0;
+}
+
+/* --- Diff --- */
+.diff-view {
+  max-height: 50vh;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-family: Consolas, 'D2Coding', Menlo, monospace;
+  font-size: 0.8rem;
+  line-height: 1.6;
+}
+
+.diff-view.diff-empty {
+  padding: 16px;
+  color: var(--text-muted);
+}
+
+.diff-line {
+  display: flex;
+  padding: 0 8px;
+}
+
+.diff-line.diff-add {
+  background: rgba(46, 160, 67, 0.2);
+}
+
+.diff-line.diff-remove {
+  background: rgba(248, 81, 73, 0.2);
+}
+
+.diff-line.diff-skip {
+  padding: 2px 8px;
+  color: var(--text-muted);
+  background: rgba(128, 128, 128, 0.12);
+}
+
+.diff-mark {
+  flex: 0 0 1.5em;
+  user-select: none;
+}
+
+.diff-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* --- History --- */
+.history-layout {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 16px;
+}
+
+.history-list {
+  max-height: 55vh;
+  overflow-y: auto;
+}
+
+.history-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.8rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.history-item:hover {
+  background: rgba(var(--accent-rgb), 0.1);
+}
+
+.history-item.active {
+  background: rgba(var(--accent-rgb), 0.22);
+}
+
+.history-size {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.history-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* --- Toasts --- */
+.toasts {
+  position: fixed;
+  right: 16px;
+  bottom: calc(var(--footer-height) + 16px);
+  z-index: 10400;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: min(420px, 90vw);
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+  font-size: 0.85rem;
+  line-height: 1.5;
+  pointer-events: auto;
+}
+
+.toast > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.toast.toast-error {
+  border-left-color: #f44336;
+}
+
+.toast-message {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+/* --- Footer --- */
+.footer-stat {
+  white-space: nowrap;
+}
+
+.footer-stat-button {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline dotted;
+  cursor: pointer;
+}
+
+/* --- Settings --- */
+.update-notes {
+  max-height: 160px;
+  margin: 0;
+  padding: 10px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+}
+
+.update-progress {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+/* --- Error screen --- */
+.error-boundary {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 48px 32px 32px;
+  color: var(--text-primary);
+}
+
+.error-boundary pre {
+  max-width: 100%;
+  overflow: auto;
+  color: var(--text-muted);
+}
+
+@media print {
+  .toasts,
+  .context-menu,
+  .context-menu-backdrop {
+    display: none;
+  }
+}

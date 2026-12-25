@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { createFileSlice, FileSlice } from "./fileSlice";
-import { createLlmSlice, LlmSlice, migrateLlmSettings } from "./llmSlice";
-import { createUISlice, UISlice } from "./uiSlice";
+import { createLlmSlice, LlmSlice } from "./llmSlice";
+import { createUISlice, EditorMode, SidePanelView, UISlice } from "./uiSlice";
 
 import { LlmProvider, LlmConfig } from "../types/tauri";
 export type { LlmProvider, LlmConfig };
@@ -10,7 +10,7 @@ export type VaultState = FileSlice & LlmSlice & UISlice & {
   initialize: () => Promise<void>;
 };
 
-import { getStoreValue, setStoreValue } from "../lib/tauriStore";
+import { getStoreValue } from "../lib/tauriStore";
 
 // `initialize` runs once per page load no matter how often it is called (React StrictMode,
 // event handlers that must wait for restoration). Everyone awaits the same promise (F-07).
@@ -39,21 +39,13 @@ async function runInitialize(
     const skin = await getStoreValue<'modern' | 'norton' | 'terminal'>("skin", 'modern');
     const theme = await getStoreValue<'dark' | 'light'>("theme", 'dark');
     const bookmarks = await getStoreValue<string[]>("bookmarks", []);
-    const activeLlmId = await getStoreValue<LlmProvider>("activeLlmId", 'local');
-    const storedLlmConfigs = await getStoreValue<Record<LlmProvider, LlmConfig> | null>("llmConfigs", null);
-    const storedAvailableModels = await getStoreValue<Record<LlmProvider, string[]> | null>("availableModels", null);
     const showSidebarLogo = await getStoreValue<boolean>("showSidebarLogo", true);
 
-    // Replace model IDs saved by older builds (F-20)
-    const migrated = migrateLlmSettings(storedLlmConfigs, storedAvailableModels);
-    const llmConfigs = migrated.llmConfigs;
-    const availableModels = migrated.availableModels;
-    try {
-      if (migrated.configsChanged) await setStoreValue("llmConfigs", llmConfigs);
-      if (migrated.modelsChanged) await setStoreValue("availableModels", availableModels);
-    } catch (e) {
-      console.error("Failed to persist migrated LLM settings:", e);
-    }
+    const activeLlmId = await getStoreValue<LlmProvider>("activeLlmId", 'local');
+    const editorMode = await getStoreValue<EditorMode>("editorMode", 'wysiwyg');
+    const sidePanel = await getStoreValue<SidePanelView | null>("sidePanel", null);
+    const aiTranslateLanguage = await getStoreValue<string>("aiTranslateLanguage", "한국어");
+    const aiPresets = await getStoreValue<string[]>("aiPresets", []);
 
     // Read viewer settings with robust default merge
     const defaultViewerSettings = {
@@ -72,11 +64,12 @@ async function runInitialize(
       bookmarks,
       activeLlmId,
       showSidebarLogo,
+      editorMode,
+      sidePanel,
+      aiTranslateLanguage,
+      aiPresets,
       viewerSettings: { ...defaultViewerSettings, ...loadedViewerSettings }
     };
-
-    if (llmConfigs) newState.llmConfigs = llmConfigs;
-    if (availableModels) newState.availableModels = availableModels;
 
     set(newState);
 
@@ -99,6 +92,9 @@ async function runInitialize(
       }
     }
 
-    // Check API status
-    await get().checkApiStatus();
+    // API keys come from the OS credential store; the status check may wait for the network.
+    // Neither may hold up opening files.
+    void get().loadLlmConfigs()
+      .then(() => get().checkApiStatus())
+      .catch((e) => console.error("Failed to load AI settings:", e));
 }

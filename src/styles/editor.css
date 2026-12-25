@@ -1,0 +1,148 @@
+/* Editors (WYSIWYG and source) and the AI menu. */
+
+/* --- Source editor --- */
+.source-editor {
+  position: relative;
+}
+
+/* Markdown has long lines; .txt and .json keep theirs unwrapped. Both layers always show the
+   vertical scrollbar so their text wraps at the same width. */
+.plain-text-editor.wrap {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  overflow-x: hidden;
+  overflow-y: scroll;
+}
+
+/* A copy of the text behind the text area, which draws the search matches. */
+.source-backdrop {
+  position: absolute;
+  inset: 0;
+  color: transparent;
+  pointer-events: none;
+}
+.source-backdrop ~ .plain-text-editor {
+  position: relative;
+  background: transparent;
+}
+
+.source-backdrop mark,
+.milkdown .ProseMirror .find-match {
+  background: rgba(var(--accent-rgb), 0.3);
+  color: inherit;
+  border-radius: 2px;
+}
+.source-backdrop mark[data-current],
+.milkdown .ProseMirror .find-match.current {
+  background: rgba(var(--accent-rgb), 0.6);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+/* --- AI menu --- */
+.ai-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.ai-language {
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 4px;
+  font-size: 0.8rem;
+}
+
+.ai-presets {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  max-height: 180px;
+  overflow-y: auto;
+}
+.ai-presets li {
+  display: flex;
+  justify-content: space-between;
+}
+.ai-presets .ai-btn:first-child {
+  flex: 1;
+  min-width: 0;
+  max-width: 280px;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+/* --- AI suggestion next to the original --- */
+.ai-compare-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.5);
+}
+.ai-compare-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(860px, 90vw);
+  max-height: 80vh;
+  padding: 20px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.ai-compare-modal h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+.ai-compare-diff {
+  flex: 1;
+  min-height: 80px;
+  overflow: auto;
+}
+.ai-compare-diff[aria-busy='true'] {
+  opacity: 0.5;
+}
+.ai-compare-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.ai-compare-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: auto;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+.ai-compare-actions button {
+  padding: 6px 14px;
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.ai-compare-actions button:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+.ai-compare-actions button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.ai-compare-actions button.primary {
+  border-color: var(--accent);
+  font-weight: 600;
+}
+[data-skin='norton'] .ai-compare-modal,
+[data-skin='terminal'] .ai-compare-modal,
+[data-skin='norton'] .ai-compare-actions button,
+[data-skin='terminal'] .ai-compare-actions button {
+  border-radius: 0;
+}

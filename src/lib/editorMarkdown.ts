@@ -1,4 +1,5 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
+import { joinPath } from "./links";
 import { encodeLinkPath, parentDirOf, safeDecode } from "./pathUtils";
 
 // Pure helpers that bridge the file's markdown and the WYSIWYG (Milkdown) editor.
@@ -21,6 +22,24 @@ export const toAssetUrl = (absolutePath: string): string =>
     .replace(/\(/g, "%28")
     .replace(/\)/g, "%29");
 
+/** The file path inside a Tauri asset URL, or null for any other URL. */
+const pathFromAssetUrl = (src: string): string | null => {
+  const m = safeDecode(src).match(/^(?:https?:\/\/asset\.localhost|asset:\/\/localhost)\/(.*)$/);
+  return m ? m[1].replace(/\\/g, "/") : null;
+};
+
+/** `target` as seen from `dir`, using `../` where needed. Null if they are on different drives. */
+export const relativePath = (dir: string, target: string): string | null => {
+  const from = dir.replace(/\\/g, "/").replace(/\/+$/, "").split("/");
+  const to = target.replace(/\\/g, "/").split("/");
+  let same = 0;
+  while (same < from.length && same < to.length - 1 && from[same].toLowerCase() === to[same].toLowerCase()) same++;
+  // The common part must include the drive ("C:"), or server and share ("//server/share").
+  const root = from[0] === "" && from[1] === "" ? 4 : from[0] === "" ? 2 : 1;
+  if (same < root && same < from.length) return null;
+  return [...from.slice(same).map(() => ".."), ...to.slice(same)].join("/");
+};
+
 /** Convert relative image paths to Tauri asset URLs for editor rendering. */
 export const prepareMarkdownForEditor = (content: string, activePath: string | null): string => {
   if (!activePath) return content;
@@ -32,9 +51,8 @@ export const prepareMarkdownForEditor = (content: string, activePath: string | n
     if (isRemoteOrAsset(src)) return match;
 
     // The file stores percent-encoded paths (F-11); the filesystem path is the decoded form.
-    let cleanRelativeSrc = safeDecode(src.startsWith("./") ? src.substring(2) : src);
-    cleanRelativeSrc = cleanRelativeSrc.replace(/\\/g, "/");
-    const absolutePath = `${parentDir}/${cleanRelativeSrc}`.replace(/\\/g, "/");
+    // The asset protocol refuses paths that contain `..`, so they are resolved here.
+    const absolutePath = joinPath(parentDir, safeDecode(src).replace(/\\/g, "/"));
 
     return `![${alt}](${toAssetUrl(absolutePath)}${title ?? ""})`;
   });
@@ -52,32 +70,10 @@ export const cleanMarkdownFromEditor = (content: string, activePath: string | nu
 
   const parentDirRaw = activePath ? parentDirOf(activePath) : null;
   if (activePath && parentDirRaw !== null) {
-    let parentDir = parentDirRaw.replace(/\\/g, "/");
-    if (!parentDir.endsWith("/")) parentDir += "/";
-
     result = result.replace(IMAGE_RE, (match, alt, src: string, title?: string) => {
-      if (
-        !src.startsWith("http://asset.localhost") &&
-        !src.startsWith("https://asset.localhost") &&
-        !src.startsWith("asset://localhost") &&
-        !src.startsWith("asset:")
-      ) {
-        return match;
-      }
-
-      const decodedSrc = safeDecode(src);
-      const index = decodedSrc.toLowerCase().indexOf(parentDir.toLowerCase());
-      if (index !== -1) {
-        const relativePart = decodedSrc.substring(index + parentDir.length);
-        return `![${alt}](${encodeLinkPath(relativePart)}${title ?? ""})`;
-      }
-
-      const assetsIndex = decodedSrc.lastIndexOf("/assets/");
-      if (assetsIndex !== -1) {
-        return `![${alt}](${encodeLinkPath(decodedSrc.substring(assetsIndex + 1))}${title ?? ""})`;
-      }
-
-      return match;
+      const path = pathFromAssetUrl(src);
+      const relative = path && relativePath(parentDirRaw, path);
+      return relative ? `![${alt}](${encodeLinkPath(relative)}${title ?? ""})` : match;
     });
   }
 

@@ -1,21 +1,24 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { 
-  X, 
-  Minus, 
-  Square, 
-  Copy, 
-  Edit3, 
-  Save, 
-  Loader2, 
+import {
+  X,
+  Minus,
+  Square,
+  Copy,
+  Edit3,
+  Save,
+  Code2,
+  History,
   Search as SearchIcon,
   Type,
   XCircle,
-  Printer,
-  BookOpen,
-  Eye
+  BookOpen
 } from "lucide-react";
+import { useShallow } from "zustand/react/shallow";
 import { useVaultStore } from "../store/useVaultStore";
+import { flushEditor } from "../lib/editorBridge";
+import { isMarkdownPath } from "../lib/pathUtils";
+import { ExportMenu } from "./ExportMenu";
 import { TabBar } from "./TabBar";
 
 interface TitleBarProps {
@@ -23,10 +26,8 @@ interface TitleBarProps {
   onSaveAs: () => void;
   onDone: () => void;
   onEdit: () => void;
-  onPrint?: () => void;
+  onPrint: () => void;
   isSaving: boolean;
-  isSidebarCollapsed: boolean;
-  onToggleSidebar: () => void;
 }
 
 export const TitleBar: React.FC<TitleBarProps> = ({
@@ -43,15 +44,34 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   // getCurrentWindow() returns a new object on every call; memoize it so the effect below
   // does not re-subscribe on every render (F-21).
   const appWindow = useMemo(() => getCurrentWindow(), []);
-  const { 
-    isEditing, 
-    activeTabIndex, 
-    isReadabilityOpen, 
+  const {
+    isEditing,
+    hasTabs,
+    activePath,
+    isReadabilityOpen,
     setReadabilityOpen,
-    tabs,
     closeAllTabs,
-    loadError
-  } = useVaultStore();
+    loadError,
+    editorMode,
+    setEditorMode,
+    openFind,
+    setHistoryPath,
+  } = useVaultStore(
+    useShallow((s) => ({
+      isEditing: s.isEditing,
+      hasTabs: s.tabs.length > 0,
+      activePath: s.tabs[s.activeTabIndex],
+      isReadabilityOpen: s.isReadabilityOpen,
+      setReadabilityOpen: s.setReadabilityOpen,
+      closeAllTabs: s.closeAllTabs,
+      loadError: s.loadError,
+      editorMode: s.editorMode,
+      setEditorMode: s.setEditorMode,
+      openFind: s.openFind,
+      setHistoryPath: s.setHistoryPath,
+    }))
+  );
+  const isSource = editorMode === 'source';
 
   useEffect(() => {
     const updateMaximized = async () => {
@@ -84,37 +104,37 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   };
 
   return (
-    <div 
-      className="title-bar" 
-      data-tauri-drag-region 
+    <div
+      className="title-bar"
+      data-tauri-drag-region
       onMouseDown={handleDrag}
     >
       <div className="title-bar-left">
         {isMac && (
           <div className="mac-traffic-lights" onMouseDown={(e) => e.stopPropagation()}>
-            <button 
-              className="mac-traffic-light mac-close" 
-              onClick={(e) => { e.stopPropagation(); handleClose(); }} 
+            <button
+              className="mac-traffic-light mac-close"
+              onClick={(e) => { e.stopPropagation(); handleClose(); }}
               title="Close"
             />
-            <button 
-              className="mac-traffic-light mac-minimize" 
-              onClick={(e) => { e.stopPropagation(); handleMinimize(); }} 
+            <button
+              className="mac-traffic-light mac-minimize"
+              onClick={(e) => { e.stopPropagation(); handleMinimize(); }}
               title="Minimize"
             />
-            <button 
-              className="mac-traffic-light mac-maximize" 
-              onClick={(e) => { e.stopPropagation(); handleMaximize(); }} 
+            <button
+              className="mac-traffic-light mac-maximize"
+              onClick={(e) => { e.stopPropagation(); handleMaximize(); }}
               title={isMaximized ? "Restore" : "Maximize"}
             />
           </div>
         )}
       </div>
-      
+
       <div className="title-bar-center">
         <TabBar />
-        {tabs.length > 0 && (
-          <button 
+        {hasTabs && (
+          <button
             className="close-all-tabs-btn"
             onClick={(e) => { e.stopPropagation(); closeAllTabs(); }}
             onMouseDown={(e) => e.stopPropagation()}
@@ -126,27 +146,24 @@ export const TitleBar: React.FC<TitleBarProps> = ({
       </div>
 
       <div className="title-bar-right">
-        {activeTabIndex !== -1 && (
+        {activePath && (
           <div className="title-actions">
-            {/* Search (Ctrl/Cmd+F) */}
-            <button 
+            {/* Find in the document (Ctrl/Cmd+F) */}
+            <button
               className="title-action-btn"
-              onClick={(e) => { 
-                e.stopPropagation(); 
-                if (!isEditing) {
-                  onEdit();
-                }
-                useVaultStore.getState().setEditorSearchOpen(true);
+              onClick={(e) => {
+                e.stopPropagation();
+                openFind();
               }}
               onMouseDown={(e) => e.stopPropagation()}
               disabled={!!loadError}
-              title={`Search (${modKey}F)`}
+              title={`Find (${modKey}F)`}
             >
               <SearchIcon size={14} />
             </button>
 
             {/* Readability Settings */}
-            <button 
+            <button
               className={`title-action-btn ${isReadabilityOpen ? 'active' : ''}`}
               onClick={(e) => { e.stopPropagation(); setReadabilityOpen(!isReadabilityOpen); }}
               onMouseDown={(e) => e.stopPropagation()}
@@ -155,9 +172,20 @@ export const TitleBar: React.FC<TitleBarProps> = ({
               <Type size={14} />
             </button>
 
+            {/* Earlier versions */}
+            <button
+              className="title-action-btn"
+              onClick={(e) => { e.stopPropagation(); setHistoryPath(activePath); }}
+              onMouseDown={(e) => e.stopPropagation()}
+              disabled={!!loadError}
+              title="Version History"
+            >
+              <History size={14} />
+            </button>
+
             {/* Save As */}
-            <button 
-              className="title-action-btn" 
+            <button
+              className="title-action-btn"
               onClick={(e) => { e.stopPropagation(); onSaveAs(); }}
               onMouseDown={(e) => e.stopPropagation()}
               disabled={isSaving || !!loadError}
@@ -166,23 +194,31 @@ export const TitleBar: React.FC<TitleBarProps> = ({
               <Save size={14} />
             </button>
 
-            {/* Export to PDF */}
-            {!isEditing && onPrint && (
-              <button 
-                className="title-action-btn" 
-                onClick={(e) => { e.stopPropagation(); onPrint(); }}
+            <ExportMenu onPrint={onPrint} />
+
+            {/* WYSIWYG / markdown source */}
+            {isEditing && isMarkdownPath(activePath) && (
+              <button
+                className={`title-action-btn ${isSource ? 'active' : ''}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  // The other editor starts from the store, so hand over the last keystrokes first.
+                  flushEditor();
+                  setEditorMode(isSource ? 'wysiwyg' : 'source');
+                }}
                 onMouseDown={(e) => e.stopPropagation()}
-                title={`Export to PDF (${modKey}P)`}
+                aria-pressed={isSource}
+                title={`${isSource ? 'Rich Text Editor' : 'Markdown Source'} (${modKey}/)`}
               >
-                <Printer size={14} />
+                <Code2 size={14} />
               </button>
             )}
 
             {/* Edit / Read View Toggle */}
-            <button 
+            <button
               className={`title-action-btn ${isEditing ? 'active' : ''}`}
-              onClick={(e) => { 
-                e.stopPropagation(); 
+              onClick={(e) => {
+                e.stopPropagation();
                 if (isEditing) {
                   onDone();
                 } else {
@@ -200,25 +236,25 @@ export const TitleBar: React.FC<TitleBarProps> = ({
 
         {!isMac && (
           <div className="window-controls">
-            <button 
-              className="title-bar-button" 
-              onClick={(e) => { e.stopPropagation(); handleMinimize(); }} 
+            <button
+              className="title-bar-button"
+              onClick={(e) => { e.stopPropagation(); handleMinimize(); }}
               onMouseDown={(e) => e.stopPropagation()}
               title="Minimize"
             >
               <Minus size={14} />
             </button>
-            <button 
-              className="title-bar-button" 
-              onClick={(e) => { e.stopPropagation(); handleMaximize(); }} 
+            <button
+              className="title-bar-button"
+              onClick={(e) => { e.stopPropagation(); handleMaximize(); }}
               onMouseDown={(e) => e.stopPropagation()}
               title={isMaximized ? "Restore" : "Maximize"}
             >
               {isMaximized ? <Copy size={12} /> : <Square size={12} />}
             </button>
-            <button 
-              className="title-bar-button close" 
-              onClick={(e) => { e.stopPropagation(); handleClose(); }} 
+            <button
+              className="title-bar-button close"
+              onClick={(e) => { e.stopPropagation(); handleClose(); }}
               onMouseDown={(e) => e.stopPropagation()}
               title="Close"
             >

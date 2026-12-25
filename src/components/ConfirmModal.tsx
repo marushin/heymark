@@ -1,61 +1,54 @@
-import React from "react";
+import React, { useEffect } from "react";
+import { AlertCircle, X } from "lucide-react";
+import { useShallow } from "zustand/react/shallow";
 import { useVaultStore } from "../store/useVaultStore";
-import { AlertCircle, Save, Trash2, X } from "lucide-react";
+import "../styles/explorer.css";
 
 export const ConfirmModal: React.FC = () => {
-  const { skin, confirmModal, hideConfirm } = useVaultStore();
+  const { skin, confirmModal, hideConfirm } = useVaultStore(
+    useShallow((s) => ({ skin: s.skin, confirmModal: s.confirmModal, hideConfirm: s.hideConfirm }))
+  );
+  const { isOpen, title, message, onConfirm, onDiscard } = confirmModal;
 
-  if (!confirmModal.isOpen) return null;
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      hideConfirm();
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [isOpen, hideConfirm]);
 
-  const handleConfirm = () => {
-    if (confirmModal.onConfirm) confirmModal.onConfirm();
+  if (!isOpen) return null;
+
+  // Close first: the action may open another dialog, which must stay open.
+  const run = (action: () => void) => () => {
     hideConfirm();
+    action();
   };
+  const confirmLabel = confirmModal.confirmLabel ?? "확인";
+  const discardLabel = confirmModal.discardLabel ?? "변경 내용 버리기";
+  const cancelLabel = onConfirm || onDiscard ? "취소" : "닫기";
 
-  const handleSaveAs = () => {
-    if (confirmModal.onSaveAs) confirmModal.onSaveAs();
-    hideConfirm();
-  };
-
-  const handleDiscard = () => {
-    if (confirmModal.onDiscard) confirmModal.onDiscard();
-    hideConfirm();
-  };
-
-  const handleCancel = () => {
-    hideConfirm();
-  };
-
-  // Rendering logic that changes based on skin
-  // This approach makes it easy to add new skins later
   return (
     <div className={`modal-overlay confirm-modal-overlay skin-${skin}`}>
-      <div className="modal-content confirm-modal-content">
+      <div className="modal-content confirm-modal-content" role="alertdialog" aria-modal="true" aria-label={title}>
         {skin === 'norton' ? (
           /* Norton skin has a very specific "dialog box" look */
           <div className="norton-dialog">
-            <div className="norton-dialog-header">{confirmModal.title}</div>
+            <div className="norton-dialog-header">{title}</div>
             <div className="norton-dialog-body">
-              <p>{confirmModal.message}</p>
+              <p className="dialog-message">{message}</p>
               <div className="norton-dialog-actions">
-                {confirmModal.onConfirm && (
-                  <button onClick={handleConfirm} className="norton-btn">
-                    [ Save ]
-                  </button>
+                {onConfirm && (
+                  <button autoFocus onClick={run(onConfirm)} className="norton-btn">[ {confirmLabel} ]</button>
                 )}
-                {confirmModal.onSaveAs && (
-                  <button onClick={handleSaveAs} className="norton-btn">
-                    [ SaveAs ]
-                  </button>
+                {onDiscard && (
+                  <button onClick={run(onDiscard)} className="norton-btn">[ {discardLabel} ]</button>
                 )}
-                {confirmModal.onDiscard && (
-                  <button onClick={handleDiscard} className="norton-btn">
-                    [ Discard ]
-                  </button>
-                )}
-                <button onClick={handleCancel} className="norton-btn">
-                  [ Cancel ]
-                </button>
+                <button autoFocus={!onConfirm} onClick={hideConfirm} className="norton-btn">[ {cancelLabel} ]</button>
               </div>
             </div>
           </div>
@@ -65,29 +58,20 @@ export const ConfirmModal: React.FC = () => {
             <div className="terminal-prompt">
               <span className="prompt-label">COMMAND:</span> CONFIRM_ACTION
             </div>
-            <div className="terminal-message">
-              {confirmModal.title.toUpperCase()}
+            <div className="terminal-message dialog-message">
+              {title.toUpperCase()}
               <br />
-              {confirmModal.message}
+              {message}
             </div>
             <div className="terminal-actions">
-              {confirmModal.onConfirm && (
-                <button onClick={handleConfirm} className="terminal-btn">
-                  {">"} SAVE_CHANGES
-                </button>
+              {onConfirm && (
+                <button autoFocus onClick={run(onConfirm)} className="terminal-btn">{">"} {confirmLabel}</button>
               )}
-              {confirmModal.onSaveAs && (
-                <button onClick={handleSaveAs} className="terminal-btn">
-                  {">"} SAVE_AS
-                </button>
+              {onDiscard && (
+                <button onClick={run(onDiscard)} className="terminal-btn discard">{">"} {discardLabel}</button>
               )}
-              {confirmModal.onDiscard && (
-                <button onClick={handleDiscard} className="terminal-btn discard">
-                  {">"} DISCARD_CHANGES
-                </button>
-              )}
-              <button onClick={handleCancel} className="terminal-btn cancel">
-                {">"} ABORT
+              <button autoFocus={!onConfirm} onClick={hideConfirm} className="terminal-btn cancel">
+                {">"} {cancelLabel}
               </button>
             </div>
           </div>
@@ -98,36 +82,25 @@ export const ConfirmModal: React.FC = () => {
               <div className="icon-badge warning">
                 <AlertCircle size={20} />
               </div>
-              <h3>{confirmModal.title}</h3>
-              <button className="close-btn" onClick={handleCancel}>
+              <h3>{title}</h3>
+              <button className="close-btn" onClick={hideConfirm} title="Close">
                 <X size={18} />
               </button>
             </div>
             <div className="modern-dialog-body">
-              <p>{confirmModal.message}</p>
+              <p className="dialog-message">{message}</p>
             </div>
             <div className="modern-dialog-actions">
-              <button onClick={handleCancel} className="modern-btn secondary">
-                Cancel
+              <button autoFocus={!onConfirm} onClick={hideConfirm} className="modern-btn secondary">
+                {cancelLabel}
               </button>
               <div className="main-actions">
-                {confirmModal.onDiscard && (
-                  <button onClick={handleDiscard} className="modern-btn danger">
-                    <Trash2 size={16} /> Discard
-                  </button>
+                {onDiscard && (
+                  <button onClick={run(onDiscard)} className="modern-btn danger">{discardLabel}</button>
                 )}
-                <div className="primary-actions">
-                  {confirmModal.onSaveAs && (
-                    <button onClick={handleSaveAs} className="modern-btn secondary">
-                      <Save size={16} /> Save As
-                    </button>
-                  )}
-                  {confirmModal.onConfirm && (
-                    <button onClick={handleConfirm} className="modern-btn primary">
-                      <Save size={16} /> Save Changes
-                    </button>
-                  )}
-                </div>
+                {onConfirm && (
+                  <button autoFocus onClick={run(onConfirm)} className="modern-btn primary">{confirmLabel}</button>
+                )}
               </div>
             </div>
           </div>

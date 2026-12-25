@@ -1,1 +1,9 @@
+pub mod document;
+pub mod fsops;
+pub mod history;
+pub mod search;
+pub mod secrets;
+pub mod text;
+pub mod update;
 pub mod vault;
+pub mod watcher;

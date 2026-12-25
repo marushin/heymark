@@ -52,6 +52,6 @@ jobs:
       - name: Run tests
         run: npm run test:run
 
-      - name: Check Rust
+      - name: Check and test Rust
         working-directory: src-tauri
-        run: cargo check --locked
+        run: cargo test --locked

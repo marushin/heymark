@@ -1,0 +1,216 @@
+/* Document viewer: find highlights, task lists, callouts, footnotes, math, diagrams, front matter */
+
+::highlight(heymark-find) {
+  background-color: rgba(255, 200, 0, 0.4);
+}
+
+::highlight(heymark-find-current) {
+  background-color: #ff9800;
+  color: #000;
+}
+
+.markdown-body [data-slug] {
+  scroll-margin-top: 16px;
+}
+
+/* Plain text and SVG files */
+.markdown-body pre.plain-text {
+  margin: 0;
+  padding: 0;
+  background: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.markdown-body img.svg-document {
+  min-width: 120px;
+  box-shadow: none;
+  border-radius: 0;
+}
+
+/* Front matter */
+.markdown-body table.frontmatter {
+  width: auto;
+  margin: 0 0 1.5rem;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.markdown-body table.frontmatter th,
+.markdown-body table.frontmatter td {
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.markdown-body table.frontmatter th {
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* Task lists */
+.markdown-body .task-list-item {
+  list-style: none;
+}
+
+.markdown-body .task-checkbox {
+  width: 1em;
+  height: 1em;
+  margin: 0 0.5em 0 -1.5em;
+  vertical-align: -0.1em;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+/* Callouts */
+.markdown-body .callout {
+  --callout: var(--accent);
+  margin: 1.2rem 0;
+  padding: 10px 16px;
+  border-left: 4px solid var(--callout);
+  background: var(--bg-secondary);
+  border-radius: 0 6px 6px 0;
+}
+
+.markdown-body .callout > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown-body .callout-title {
+  margin-bottom: 0.4rem;
+  color: var(--callout);
+  font-weight: 700;
+}
+
+.markdown-body :is(.callout-tip, .callout-hint, .callout-success) { --callout: #2e9e5b; }
+.markdown-body .callout-important { --callout: #9b6bdf; }
+.markdown-body :is(.callout-warning, .callout-attention, .callout-question) { --callout: #c98a00; }
+.markdown-body :is(.callout-caution, .callout-danger, .callout-error, .callout-bug) { --callout: #e5484d; }
+
+/* Footnotes */
+.markdown-body .footnotes-sep {
+  margin-top: 2.5rem;
+  border: none;
+  border-top: 1px solid var(--border);
+}
+
+.markdown-body .footnotes {
+  color: var(--text-secondary);
+  font-size: 0.9em;
+}
+
+.markdown-body .footnote-ref a,
+.markdown-body .footnote-backref {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+/* Diagrams */
+.markdown-body .mermaid-diagram {
+  margin: 1.5rem 0;
+  overflow-x: auto;
+}
+
+.markdown-body .mermaid-diagram svg,
+.markdown-body .mermaid-diagram svg:hover {
+  margin: 0 auto;
+  border-radius: 0;
+  box-shadow: none;
+  transform: none;
+}
+
+.markdown-body .mermaid-error {
+  margin: 0;
+  color: #e5484d;
+}
+
+.markdown-body .mermaid-error-detail {
+  margin: 0.5rem 0;
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+}
+
+.viewer-retry {
+  margin-top: 12px;
+  padding: 6px 14px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.viewer-retry:hover {
+  border-color: var(--accent);
+}
+
+/* Math. index.css sets one font on everything in the document and styles every svg as a picture;
+   KaTeX needs its own fonts, spacing and svgs back. */
+.markdown-body .math-block {
+  margin: 1.2rem 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.markdown-body .katex {
+  letter-spacing: 0;
+}
+
+.markdown-body .katex svg,
+.markdown-body .katex svg:hover {
+  max-width: none;
+  height: inherit;
+  margin: 0;
+  border-radius: 0;
+  box-shadow: none;
+  transform: none;
+  transition: none;
+}
+
+.markdown-body .katex,
+.markdown-body .katex * { font-family: KaTeX_Main, 'Times New Roman', serif !important; }
+.markdown-body .katex :is(.mathnormal, .boldsymbol) { font-family: KaTeX_Math !important; }
+.markdown-body .katex :is(.amsrm, .mathbb, .textbb) { font-family: KaTeX_AMS !important; }
+.markdown-body .katex .mathcal { font-family: KaTeX_Caligraphic !important; }
+.markdown-body .katex :is(.mathfrak, .textfrak, .mathboldfrak, .textboldfrak) { font-family: KaTeX_Fraktur !important; }
+.markdown-body .katex :is(.mathtt, .texttt) { font-family: KaTeX_Typewriter !important; }
+.markdown-body .katex :is(.mathscr, .textscr) { font-family: KaTeX_Script !important; }
+.markdown-body .katex :is(.mathsf, .textsf, .mathboldsf, .textboldsf, .mathitsf, .mathsfit, .textitsf) { font-family: KaTeX_SansSerif !important; }
+.markdown-body .katex .delimsizing.size1 { font-family: KaTeX_Size1 !important; }
+.markdown-body .katex .delimsizing.size2 { font-family: KaTeX_Size2 !important; }
+.markdown-body .katex .delimsizing.size3 { font-family: KaTeX_Size3 !important; }
+.markdown-body .katex .delimsizing.size4 { font-family: KaTeX_Size4 !important; }
+.markdown-body .katex .delimsizing.mult .delim-size1 > span { font-family: KaTeX_Size1 !important; }
+.markdown-body .katex .delimsizing.mult .delim-size4 > span { font-family: KaTeX_Size4 !important; }
+.markdown-body .katex .op-symbol.small-op { font-family: KaTeX_Size1 !important; }
+.markdown-body .katex .op-symbol.large-op { font-family: KaTeX_Size2 !important; }
+
+@media print {
+  .markdown-body .callout,
+  .markdown-body .mermaid-diagram,
+  .markdown-body .math-block {
+    page-break-inside: avoid;
+  }
+
+  .markdown-body .callout {
+    background: none;
+    border: 1px solid #ccc;
+    border-left: 4px solid var(--callout);
+  }
+
+  /* A diagram drawn for the dark theme has light lines, which white paper would swallow. */
+  [data-theme='dark'] .markdown-body .mermaid-diagram svg {
+    background: #1f2020;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+}
+
+/* The browser's default blue is unreadable on the dark backgrounds. */
+.markdown-body a {
+  color: var(--accent);
+}

@@ -1,6 +1,6 @@
 {
   "productName": "hey, mark!",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "identifier": "com.heymark.app",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -21,7 +21,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' asset: http://asset.localhost https: data:; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:* http://localhost:* https://api.openai.com https://api.anthropic.com https://generativelanguage.googleapis.com https://*.google.com https://api.github.com;",
+      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' asset: http://asset.localhost https: data:; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:* http://localhost:* https://api.openai.com https://api.anthropic.com https://generativelanguage.googleapis.com https://*.google.com https://api.github.com;",
       "assetProtocol": {
         "enable": true,
         "scope": ["**"]
@@ -52,5 +52,16 @@
         "role": "Viewer"
       }
     ]
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://github.com/marushin/heymark/releases/latest/download/latest.json"
+      ],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDgxQjIxQjBGODM3NEI0MzYKUldRMnRIU0REeHV5Z1pybWF6N3JmaFo2dW52WER2WWZqM2pBVFZiZHVqUThKcE5rbFRzMTNLb2wK",
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

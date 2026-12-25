@@ -1,5 +1,6 @@
 import React, { useRef, useEffect } from "react";
 import { RotateCcw, X } from "lucide-react";
+import { useShallow } from "zustand/react/shallow";
 import { useVaultStore } from "../store/useVaultStore";
 
 export const ViewerSettingsOverlay: React.FC = () => {
@@ -10,7 +11,15 @@ export const ViewerSettingsOverlay: React.FC = () => {
     resetViewerSettings, 
     isReadabilityOpen, 
     setReadabilityOpen 
-  } = useVaultStore();
+  } = useVaultStore(
+    useShallow((s) => ({
+      viewerSettings: s.viewerSettings,
+      setViewerSettings: s.setViewerSettings,
+      resetViewerSettings: s.resetViewerSettings,
+      isReadabilityOpen: s.isReadabilityOpen,
+      setReadabilityOpen: s.setReadabilityOpen,
+    }))
+  );
 
   // Close when clicking outside
   useEffect(() => {

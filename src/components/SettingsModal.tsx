@@ -1,6 +1,101 @@
 import React from "react";
-import { useVaultStore, LlmProvider } from "../store/useVaultStore";
+import { Channel, invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-shell";
 import { X, RefreshCw } from "lucide-react";
+import { useShallow } from "zustand/react/shallow";
+import { useVaultStore, LlmProvider } from "../store/useVaultStore";
+import { findNewerRelease } from "./Footer";
+import "../styles/explorer.css";
+
+const RELEASES_URL = "https://github.com/marushin/heymark/releases/";
+
+type UpdateState =
+  | { step: "idle" | "checking" | "latest" }
+  | { step: "available"; version: string; notes: string }
+  | { step: "installing"; percent: number | null }
+  /** Newer version that this copy cannot install itself (portable exe, or no signed update). */
+  | { step: "manual"; version: string }
+  | { step: "failed"; message: string };
+
+const UpdateSection: React.FC = () => {
+  const [state, setState] = React.useState<UpdateState>({ step: "idle" });
+
+  const check = async () => {
+    setState({ step: "checking" });
+    try {
+      const update = await invoke<{ version: string; notes: string } | null>("check_update");
+      if (update) {
+        setState({ step: "available", ...update });
+        return;
+      }
+    } catch (e) {
+      console.error("In-app update check failed, asking GitHub instead:", e);
+    }
+    try {
+      const version = await findNewerRelease();
+      setState(version ? { step: "manual", version } : { step: "latest" });
+    } catch (e) {
+      setState({ step: "failed", message: `업데이트를 확인하지 못했습니다. (${String(e)})` });
+    }
+  };
+
+  const install = async () => {
+    const { flushPendingSave, flushApiKeys, showToast } = useVaultStore.getState();
+    // The installer ends this process, so nothing may be left unsaved.
+    if (!(await flushPendingSave())) {
+      showToast("저장하지 못한 내용이 있어 업데이트를 시작하지 않았습니다.", "error");
+      return;
+    }
+    await flushApiKeys();
+    setState({ step: "installing", percent: null });
+    try {
+      const progress = new Channel<{ downloaded: number; total: number | null }>();
+      progress.onmessage = ({ downloaded, total }) =>
+        setState({ step: "installing", percent: total ? Math.min(100, Math.round((downloaded / total) * 100)) : null });
+      await invoke("install_update", { progress });
+    } catch (e) {
+      setState({ step: "failed", message: `업데이트를 설치하지 못했습니다. (${String(e)})` });
+    }
+  };
+
+  const releaseLink = (
+    <button className="dialog-btn" onClick={() => void open(RELEASES_URL)}>릴리스 페이지 열기</button>
+  );
+
+  return (
+    <div className="setting-group">
+      <label>Updates</label>
+      {state.step === "latest" && <p className="dialog-note">최신 버전을 쓰고 있습니다.</p>}
+      {state.step === "available" && (
+        <>
+          <p className="dialog-text">새 버전 {state.version}을 설치할 수 있습니다. 설치하면 앱이 다시 시작됩니다.</p>
+          {state.notes && <pre className="update-notes">{state.notes}</pre>}
+        </>
+      )}
+      {state.step === "manual" && (
+        <p className="dialog-text">새 버전 {state.version}이 있습니다. 릴리스 페이지에서 내려받아 설치하세요.</p>
+      )}
+      {state.step === "installing" && (
+        <>
+          <p className="dialog-text">내려받는 중{state.percent !== null && ` ${state.percent}%`}</p>
+          <progress className="update-progress" max={100} value={state.percent ?? undefined} />
+        </>
+      )}
+      {state.step === "failed" && <p className="dialog-error">{state.message}</p>}
+      <div className="dialog-actions">
+        {state.step === "available" && (
+          <button className="dialog-btn primary" onClick={install}>지금 설치</button>
+        )}
+        {(state.step === "manual" || state.step === "failed") && releaseLink}
+        {state.step !== "available" && state.step !== "installing" && (
+          <button className="dialog-btn" onClick={check} disabled={state.step === "checking"}>
+            {state.step === "checking" ? "확인하는 중" : "업데이트 확인"}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+};
 
 export const SettingsModal: React.FC = () => {
   const {
@@ -17,7 +112,23 @@ export const SettingsModal: React.FC = () => {
     setTheme,
     showSidebarLogo,
     setShowSidebarLogo
-  } = useVaultStore();
+  } = useVaultStore(
+    useShallow((s) => ({
+      isSettingsOpen: s.isSettingsOpen,
+      setSettingsOpen: s.setSettingsOpen,
+      llmConfigs: s.llmConfigs,
+      setLlmConfig: s.setLlmConfig,
+      activeLlmId: s.activeLlmId,
+      setActiveLlmId: s.setActiveLlmId,
+      availableModels: s.availableModels,
+      fetchAvailableModels: s.fetchAvailableModels,
+      skin: s.skin,
+      setSkin: s.setSkin,
+      setTheme: s.setTheme,
+      showSidebarLogo: s.showSidebarLogo,
+      setShowSidebarLogo: s.setShowSidebarLogo,
+    }))
+  );
 
   const [selectedProvider, setSelectedProvider] = React.useState<LlmProvider>(activeLlmId);
   const [isFetching, setIsFetching] = React.useState(false);
@@ -57,6 +168,11 @@ export const SettingsModal: React.FC = () => {
     }
   }, [isSettingsOpen, activeLlmId]);
 
+  const handleClose = () => {
+    void useVaultStore.getState().flushApiKeys();
+    setSettingsOpen(false);
+  };
+
   const handleSkinChange = (newSkin: 'modern' | 'norton' | 'terminal') => {
     setSkin(newSkin);
     // Force dark mode for retro skins as they are designed for dark backgrounds
@@ -76,7 +192,8 @@ export const SettingsModal: React.FC = () => {
           <h2>Settings</h2>
           <button
             className="icon-button"
-            onClick={() => setSettingsOpen(false)}
+            onClick={handleClose}
+            title="Close"
           >
             <X size={20} />
           </button>
@@ -120,8 +237,11 @@ export const SettingsModal: React.FC = () => {
                   className="text-input"
                   value={currentConfig.apiKey}
                   onChange={(e) => setLlmConfig(selectedProvider, { apiKey: e.target.value })}
+                  onBlur={() => void useVaultStore.getState().flushApiKeys()}
                   placeholder="Paste your API key here"
+                  autoComplete="off"
                 />
+                <p className="dialog-note">키는 설정 파일이 아니라 OS 키체인(Windows 자격 증명 관리자, macOS 키체인)에 저장됩니다.</p>
               </div>
             )}
 
@@ -223,11 +343,12 @@ export const SettingsModal: React.FC = () => {
               <span className="toggle-label">Bye Mark...</span>
             </label>
           </div>
+          <UpdateSection />
         </div>
         <div className="modal-footer">
           <button
             className="action-btn primary"
-            onClick={() => setSettingsOpen(false)}
+            onClick={handleClose}
           >
             Done
           </button>
