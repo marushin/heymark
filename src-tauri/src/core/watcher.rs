@@ -52,6 +52,7 @@ impl WatchState {
             .map_err(|e| e.to_string())?;
 
         let mut failed = Vec::new();
+        let mut roots = Vec::new();
         for t in targets {
             let mode = if t.recursive {
                 RecursiveMode::Recursive
@@ -60,6 +61,12 @@ impl WatchState {
             };
             if watcher.watch(Path::new(&t.path), mode).is_err() {
                 failed.push(t.path.clone());
+            }
+        }
+
+        for t in targets {
+            if let Ok(real) = std::fs::canonicalize(&t.path) {
+                roots.push((real, PathBuf::from(&t.path)));
             }
         }
 
@@ -79,8 +86,9 @@ impl WatchState {
                 };
                 let changes: Vec<Change> = paths
                     .iter()
+                    .map(|p| as_requested(p, &roots))
                     .filter(|p| is_relevant(p))
-                    .map(|p| describe(p))
+                    .map(|p| describe(&p))
                     .collect();
                 if open && !changes.is_empty() {
                     report(changes);
@@ -91,6 +99,28 @@ impl WatchState {
         *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(watcher);
         Ok(failed)
     }
+}
+
+/// macOS reports real paths: for a folder opened through a symbolic link they do not start
+/// with the path the user opened, which is what the frontend knows its files by.
+fn as_requested(path: &Path, roots: &[(PathBuf, PathBuf)]) -> PathBuf {
+    if roots
+        .iter()
+        .any(|(_, requested)| path.starts_with(requested))
+    {
+        return path.to_path_buf();
+    }
+    for (real, requested) in roots {
+        if let Ok(rest) = path.strip_prefix(real) {
+            // `join("")` would add a trailing separator.
+            return if rest.as_os_str().is_empty() {
+                requested.clone()
+            } else {
+                requested.join(rest)
+            };
+        }
+    }
+    path.to_path_buf()
 }
 
 fn describe(path: &Path) -> Change {
@@ -123,45 +153,90 @@ fn is_relevant(path: &Path) -> bool {
 mod tests {
     use super::super::document::tests::TempDir;
     use super::*;
+    use std::sync::mpsc::Receiver;
+
+    fn watch(state: &WatchState, targets: &[Target]) -> (Receiver<Vec<Change>>, Vec<String>) {
+        let (tx, rx) = channel();
+        let report = move |changes| {
+            let _ = tx.send(changes);
+        };
+        let failed = state.watch(targets, report).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        (rx, failed)
+    }
+
+    /// Wait until `path` is reported as existing or not. A system may split one burst into
+    /// several reports. None of them may contain files the app does not show.
+    fn expect(rx: &Receiver<Vec<Change>>, path: &Path, exists: bool) {
+        let end = Instant::now() + Duration::from_secs(5);
+        let mut seen = Vec::new();
+        while let Ok(changes) = rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
+            assert!(
+                changes
+                    .iter()
+                    .all(|c| !c.path.contains(".git") && !c.path.ends_with(".png")),
+                "noise in {changes:?}"
+            );
+            if changes
+                .iter()
+                .any(|c| Path::new(&c.path) == path && c.exists == exists)
+            {
+                return;
+            }
+            seen.extend(changes);
+        }
+        panic!("no report of {path:?} with exists={exists}, only {seen:?}");
+    }
+
+    fn target(path: &Path, recursive: bool) -> Target {
+        Target {
+            path: path.to_string_lossy().to_string(),
+            recursive,
+        }
+    }
 
     #[test]
     fn reports_changes_and_ignores_noise() {
         let dir = TempDir::new("watch");
         let note = dir.file("sub/note.md", "1");
         dir.file(".git/HEAD", "x");
-        let (tx, rx) = channel();
+        let missing = target(&dir.0.join("nope"), false);
         let state = WatchState::default();
-        let target = Target {
-            path: dir.0.to_string_lossy().to_string(),
-            recursive: true,
-        };
-        let missing = Target {
-            path: dir.0.join("nope").to_string_lossy().to_string(),
-            recursive: false,
-        };
-        let failed = state
-            .watch(&[target, missing.clone()], move |c| {
-                let _ = tx.send(c);
-            })
-            .unwrap();
+        let (rx, failed) = watch(&state, &[target(&dir.0, true), missing.clone()]);
         assert_eq!(failed, [missing.path]);
-        std::thread::sleep(Duration::from_millis(100));
 
         std::fs::write(dir.0.join(".git/HEAD"), "y").unwrap();
         std::fs::write(dir.0.join("photo.png"), "y").unwrap();
         std::fs::write(&note, "2").unwrap();
-        let changes = rx.recv_timeout(Duration::from_secs(5)).unwrap();
-        assert!(changes
-            .iter()
-            .any(|c| Path::new(&c.path) == note && c.exists));
-        assert!(changes
-            .iter()
-            .all(|c| !c.path.contains(".git") && !c.path.ends_with(".png")));
-
+        expect(&rx, &note, true);
         std::fs::remove_file(&note).unwrap();
-        let changes = rx.recv_timeout(Duration::from_secs(5)).unwrap();
-        assert!(changes
-            .iter()
-            .any(|c| Path::new(&c.path) == note && !c.exists));
+        expect(&rx, &note, false);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn reports_a_folder_opened_through_a_link_by_the_path_that_was_opened() {
+        let dir = TempDir::new("watch-link");
+        dir.file("real/note.md", "1");
+        let link = dir.0.join("link");
+        std::os::unix::fs::symlink(dir.0.join("real"), &link).unwrap();
+        let state = WatchState::default();
+        let (rx, _) = watch(&state, &[target(&link, true)]);
+        std::fs::write(dir.0.join("real/note.md"), "2").unwrap();
+        expect(&rx, &link.join("note.md"), true);
+    }
+
+    #[test]
+    fn maps_real_paths_back_to_the_opened_ones() {
+        let roots = [
+            (PathBuf::from("/private/v"), PathBuf::from("/v")),
+            (PathBuf::from("/data/notes"), PathBuf::from("/data/notes")),
+        ];
+        let map = |p: &str| as_requested(Path::new(p), &roots);
+        assert_eq!(map("/private/v/a/b.md"), Path::new("/v/a/b.md"));
+        assert_eq!(map("/private/v").to_string_lossy(), "/v");
+        assert_eq!(map("/v/a.md"), Path::new("/v/a.md"));
+        assert_eq!(map("/data/notes/a.md"), Path::new("/data/notes/a.md"));
+        assert_eq!(map("/private/vault/a.md"), Path::new("/private/vault/a.md"));
     }
 }
